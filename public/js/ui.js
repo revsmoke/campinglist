@@ -72,13 +72,18 @@ function renderMeta() {
           `${m.destinationLat},${m.destinationLng}`
         )}${m.destinationPlaceId ? `&query_place_id=${encodeURIComponent(m.destinationPlaceId)}` : ""}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>`
       : "";
+  const hasTripInfo = m.destination || m.startDate || m.endDate || m.notes;
   container.innerHTML = `<section class="sidebar-section trip-info" aria-labelledby="tripInfoHeading">
     <h2 id="tripInfoHeading" class="plain">Trip Info</h2>
-    <div class="meta-grid">
+    ${
+      hasTripInfo
+        ? `<div class="meta-grid">
       <div class="label">Destination</div><div>${escapeText(destination)}${address ? `<div class="muted small">${escapeText(address)}</div>` : ""}${mapLink ? `<div class="small">${mapLink}</div>` : ""}</div>
       <div class="label">Dates</div><div>${m.startDate ? formatDate(m.startDate) : "–"}${m.endDate ? ` → ${formatDate(m.endDate)}` : ""}${tripLength(m.startDate, m.endDate)}</div>
       <div class="label">Notes</div><div class="pre-line">${escapeText(m.notes) || "–"}</div>
-    </div>
+    </div>`
+        : `<p class="muted trip-info-empty">Add a destination, dates, or a note for your trip.</p>`
+    }
     <button id="editMetaBtn" class="secondary" type="button">Edit Trip Info</button>
   </section>`;
   const editBtn = $("editMetaBtn");
@@ -272,6 +277,7 @@ function renderItem(it) {
 function renderList() {
   const container = $("checklistContainer");
   if (!container) return;
+  updateChecklistProgress();
   if (data.length === 0) {
     container.innerHTML = `<section class="card empty-state"><p>This list is empty. Add a section below, start from a template, or let the trip wizard build one.</p>
       <div class="controls-buttons"><button type="button" class="secondary" id="btnEmptyTemplates">Browse templates</button>
@@ -293,7 +299,7 @@ function renderList() {
           <button type="button" class="btnDeleteSection" aria-label="Delete section ${safeTitle}" title="Delete section">✕</button>
           <button type="button" class="chevron" aria-expanded="${!isCollapsed}" aria-label="${isCollapsed ? "Expand" : "Collapse"} section ${safeTitle}">${isCollapsed ? "▸" : "▾"}</button>
         </h2>
-        <ul class="checklist${isCollapsed ? " collapsed" : ""}">${g.items.map(renderItem).join("")}</ul>
+        <ul class="checklist${isCollapsed ? " collapsed" : ""}"${isCollapsed ? " hidden" : ""}>${g.items.map(renderItem).join("")}</ul>
         <form class="addItem" data-group="${escapeText(g.id)}">
           <label class="visually-hidden" for="add-${escapeText(g.id)}">Add item to ${safeTitle}</label>
           <input type="text" id="add-${escapeText(g.id)}" placeholder="Add new item..." required maxlength="500" autocomplete="off">
@@ -302,6 +308,43 @@ function renderList() {
       </section>`;
     })
     .join("");
+  const query = $("filterInput")?.value;
+  if (query) filterItems(query);
+}
+
+function updateChecklistProgress() {
+  let total = 0;
+  let checked = 0;
+  for (const group of data) {
+    total += group.items.length;
+    checked += group.items.filter((item) => item.checked).length;
+  }
+  const text =
+    total > 0 && checked === total
+      ? `All ${total} checked. Happy trails!`
+      : `${checked} of ${total} checked`;
+  const progress = $("checklistProgress");
+  if (progress) {
+    progress.max = Math.max(total, 1);
+    progress.value = checked;
+    progress.setAttribute("aria-valuetext", text);
+  }
+  const label = $("checklistProgressText");
+  if (label) label.textContent = text;
+}
+
+function setSectionCollapsed(card, collapsed) {
+  const list = card.querySelector("ul.checklist");
+  const button = card.querySelector(".chevron");
+  if (!list || !button) return;
+  list.hidden = collapsed;
+  list.classList.toggle("collapsed", collapsed);
+  button.textContent = collapsed ? "▸" : "▾";
+  button.setAttribute("aria-expanded", String(!collapsed));
+  button.setAttribute(
+    "aria-label",
+    `${collapsed ? "Expand" : "Collapse"} section ${card.querySelector(".sectionTitle")?.textContent || ""}`
+  );
 }
 
 /** Re-render everything that depends on list content. */
@@ -314,8 +357,6 @@ function renderAll() {
   updatePermitInfo();
   updatePermitRequiredItems();
   updateUndoRedoButtons();
-  const filterInput = $("filterInput");
-  if (filterInput && filterInput.value) filterItems(filterInput.value);
 }
 
 /***************** EVENT HANDLERS *****************/
@@ -344,9 +385,13 @@ function setupEventListeners() {
       if (section) {
         const group = data.find((g) => g.id === section.dataset.group);
         const count = section.querySelector(".section-count");
-        if (group && count)
-          count.textContent = `${group.items.filter((i) => i.checked).length}/${group.items.length}`;
+        if (group && count) {
+          const done = group.items.filter((i) => i.checked).length;
+          count.textContent = `${done}/${group.items.length}`;
+          count.setAttribute("aria-label", `${done} of ${group.items.length} done`);
+        }
       }
+      updateChecklistProgress();
       updateUndoRedoButtons();
       if (checked && ctx?.item.requires?.length) {
         const missing = ctx.item.requires
@@ -417,9 +462,8 @@ function setupEventListeners() {
         const list = sectionCard.querySelector("ul.checklist");
         const sectionId = sectionCard.dataset.group;
         if (list && sectionId) {
-          const nowCollapsed = list.classList.toggle("collapsed");
-          target.textContent = nowCollapsed ? "▸" : "▾";
-          target.setAttribute("aria-expanded", String(!nowCollapsed));
+          const nowCollapsed = !list.hidden;
+          setSectionCollapsed(sectionCard, nowCollapsed);
           updateCollapsedState(sectionId, nowCollapsed);
         }
       } else if (target.classList.contains("btnEditSection") && sectionCard) {
@@ -455,7 +499,6 @@ function setupEventListeners() {
         calculateAndDisplayWeights();
         calculateAndDisplayCosts();
         updatePermitRequiredItems();
-        if (filterInput?.value) filterItems(filterInput.value);
       }
     });
   }
@@ -467,7 +510,10 @@ function setupEventListeners() {
       const title = titleInput?.value.trim();
       if (!title) return;
       if (addSectionState(title)) {
+        // An empty new section cannot match a search; reveal it for the next item.
+        if (filterInput) filterInput.value = "";
         renderList();
+        filterItems("");
         updateUndoRedoButtons();
         titleInput.value = "";
         const lastInput = checklistContainer?.querySelector(
@@ -644,7 +690,6 @@ function setupEventListeners() {
         calculateAndDisplayCosts();
         updatePermitRequiredItems();
         updateUndoRedoButtons();
-        if (filterInput?.value) filterItems(filterInput.value);
       }
     });
     weightDialog.querySelector(".btn-cancel-dialog")?.addEventListener("click", () => {
@@ -890,6 +935,8 @@ function filterItems(query) {
   document.querySelectorAll("#checklistContainer section.card").forEach((card) => {
     const visible = card.querySelectorAll("li.item:not(.filtered-out)").length;
     card.classList.toggle("filtered-out", Boolean(searchTerm) && visible === 0);
+    // Search reveals matches without changing the user's saved section layout.
+    setSectionCollapsed(card, !searchTerm && collapsedSections.has(card.dataset.group));
   });
 
   if (btnClearFilter) btnClearFilter.hidden = !searchTerm;

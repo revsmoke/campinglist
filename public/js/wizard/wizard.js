@@ -362,6 +362,16 @@ function renderDone() {
 
 // ---------------------------------------------------------------- rendering + events
 function render() {
+  const focused = root.contains(document.activeElement) ? document.activeElement : null;
+  const focusAttributes = focused
+    ? [...focused.attributes].filter(
+        (attr) => attr.name === "id" || attr.name.startsWith("data-")
+      )
+    : [];
+  const selection =
+    focused && typeof focused.selectionStart === "number"
+      ? [focused.selectionStart, focused.selectionEnd]
+      : null;
   const a = state.answers;
   let html;
   if (state.created) html = renderDone();
@@ -397,13 +407,35 @@ function render() {
     }
   root.innerHTML = html;
   wire();
+  // Choosing an answer replaces its DOM node. Keep the person's place in the form.
+  if (focusAttributes.length) {
+    const controls = [
+      ...root.querySelectorAll("button, input, textarea, select, [tabindex]"),
+    ];
+    let replacement = controls.find((control) =>
+      focusAttributes.every((attr) => control.getAttribute(attr.name) === attr.value)
+    );
+    if (!replacement && focused.dataset.for) {
+      replacement = controls.find((control) =>
+        focused.dataset.for === "where"
+          ? control.dataset.chip === focused.dataset.chip && !control.dataset.for
+          : control.dataset.opt === focused.dataset.chip &&
+            (!control.dataset.group || control.dataset.group === focused.dataset.for)
+      );
+      replacement ||= root.querySelector(`#${focused.dataset.for}Input`);
+    }
+    replacement?.focus({ preventScroll: true });
+    if (replacement && selection) replacement.setSelectionRange(...selection);
+  }
 }
 
 function focusHeading() {
   root.querySelector("#wizardHeading")?.focus({ preventScroll: false });
   window.scrollTo({
     top: Math.max(0, root.getBoundingClientRect().top + window.scrollY - 16),
-    behavior: "smooth",
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
   });
 }
 

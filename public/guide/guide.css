@@ -3,6 +3,9 @@
 .guide-body {
   max-width: 1120px;
 }
+.guide-body > svg[hidden] {
+  display: none;
+}
 .guide-header .brand {
   display: flex;
   align-items: center;
@@ -96,7 +99,7 @@
   height: 1.7em;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 700;
   font-family: var(--font);
   font-size: 0.95rem;
@@ -112,6 +115,7 @@
 .toc a {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 0.35rem;
   padding: 0.35rem 0.75rem;
   border-radius: 999px;
@@ -430,6 +434,12 @@
   text-align: center;
   color: var(--muted);
   margin: 2rem 0 1rem;
+}
+.guide-footer a {
+  color: var(--accent);
+}
+.guide-footer a:hover {
+  color: var(--logo-color);
 }
 
 @media (max-width: 600px) {

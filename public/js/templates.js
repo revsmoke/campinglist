@@ -12,6 +12,9 @@ import { promptDialog, showToast } from "./dialogs.js";
 let indexPromise = null;
 let activeCategory = "all";
 let query = "";
+let renderRequest = 0;
+let categoryFocusHandler = null;
+const nativeFocusGroup = Object.hasOwn(HTMLElement.prototype, "focusGroup");
 
 function loadIndex() {
   if (!indexPromise) {
@@ -55,9 +58,17 @@ function renderBrowser(dlg, index) {
     const on = b.dataset.category === activeCategory;
     b.classList.toggle("active", on);
     b.setAttribute("aria-selected", String(on));
+    b.toggleAttribute("focusgroupstart", on);
+    if (!nativeFocusGroup) b.tabIndex = on ? 0 : -1;
   });
+  dlg
+    .querySelector("#templateResults")
+    ?.setAttribute("aria-labelledby", `template-category-${activeCategory}`);
   if (visible.length === 0) {
-    list.innerHTML = `<p class="muted">No templates match "${escapeText(query)}".</p>`;
+    list.innerHTML = `<li class="template-empty">
+      <p class="muted">${query ? `No templates match "${escapeText(query)}" in this category.` : "No templates match this category."}</p>
+      <button type="button" class="secondary" id="templateResetFilters">Clear filters</button>
+    </li>`;
     return;
   }
   list.innerHTML = visible
@@ -73,25 +84,34 @@ function renderBrowser(dlg, index) {
 }
 
 async function renderDetail(dlg, index, summary) {
+  const request = ++renderRequest;
   const browser = dlg.querySelector("#templateBrowser");
   const detail = dlg.querySelector("#templateDetail");
   browser.hidden = true;
   detail.hidden = false;
-  detail.innerHTML = `<p class="muted">Loading ${escapeText(summary.name)}…</p>`;
+  detail.innerHTML = `<button type="button" class="link-button" id="templateBack">← All templates</button>
+    <p class="muted" id="templateLoading" tabindex="-1">Loading ${escapeText(summary.name)}…</p>`;
+  detail
+    .querySelector("#templateBack")
+    .addEventListener("click", () => showBrowser(dlg, summary.id));
+  detail.querySelector("#templateLoading").focus();
   let template;
   try {
     template = await fetchTemplate(`templates/${summary.file}`);
   } catch (error) {
-    detail.innerHTML = `<p class="error-text">Could not load this template (${escapeText(error.message)}).</p><button type="button" class="secondary" id="templateBack">Back</button>`;
+    if (request !== renderRequest || !dlg.open) return;
+    detail.innerHTML = `<p class="error-text" id="templateError" tabindex="-1">Could not load this template (${escapeText(error.message)}). Return to the templates and try again.</p><button type="button" class="secondary" id="templateBack">Back to templates</button>`;
     detail
       .querySelector("#templateBack")
-      .addEventListener("click", () => showBrowser(dlg));
+      .addEventListener("click", () => showBrowser(dlg, summary.id));
+    detail.querySelector("#templateError").focus();
     return;
   }
+  if (request !== renderRequest || !dlg.open) return;
   const itemCount = template.sections.reduce((n, s) => n + s.items.length, 0);
   detail.innerHTML = `
     <button type="button" class="link-button" id="templateBack">← All templates</button>
-    <h4 class="template-title">${escapeText(template.name)}</h4>
+    <h4 class="template-title" tabindex="-1">${escapeText(template.name)}</h4>
     <p>${escapeText(template.description)}</p>
     <p class="small muted">${escapeText(categoryName(index, template.category))} · Season: ${escapeText(template.season)} · Typical length: ${escapeText(template.typicalDuration)} · ${template.sections.length} sections, ${itemCount} items</p>
     <h5>Before you rely on this list</h5>
@@ -116,7 +136,10 @@ async function renderDetail(dlg, index, summary) {
       <button type="button" class="secondary" id="templateAppend">Add sections to current list</button>
       <button type="button" id="templateCreate">Create a new list from this template</button>
     </menu>`;
-  detail.querySelector("#templateBack").addEventListener("click", () => showBrowser(dlg));
+  detail
+    .querySelector("#templateBack")
+    .addEventListener("click", () => showBrowser(dlg, summary.id));
+  detail.querySelector(".template-title").focus();
   detail.querySelector("#templateCreate").addEventListener("click", async () => {
     const name = await promptDialog("List name", {
       title: "New list from template",
@@ -161,10 +184,14 @@ async function renderDetail(dlg, index, summary) {
   });
 }
 
-function showBrowser(dlg) {
+function showBrowser(dlg, templateId = "") {
+  renderRequest += 1;
   dlg.querySelector("#templateBrowser").hidden = false;
   dlg.querySelector("#templateDetail").hidden = true;
-  dlg.querySelector("#templateSearch")?.focus();
+  const card = [...dlg.querySelectorAll(".template-card")].find(
+    (button) => button.dataset.id === templateId
+  );
+  (card || dlg.querySelector("#templateSearch"))?.focus();
 }
 
 /**
@@ -176,29 +203,68 @@ export async function openTemplatesDialog({ templateId = "" } = {}) {
   if (!dlg) return;
   const list = dlg.querySelector("#templateList");
   showBrowser(dlg);
-  list.innerHTML = `<p class="muted">Loading templates…</p>`;
+  const request = renderRequest;
+  list.innerHTML = `<li class="template-empty muted">Loading templates…</li>`;
   if (!dlg.open) dlg.showModal();
+  dlg.querySelector("#templateSearch")?.focus();
   let index;
   try {
     index = await loadIndex();
   } catch (error) {
-    list.innerHTML = `<p class="error-text">${escapeText(error.message)}</p>`;
+    if (request !== renderRequest || !dlg.open) return;
+    list.innerHTML = `<li class="template-empty">
+      <p class="error-text" id="templateIndexError" tabindex="-1">${escapeText(error.message)}</p>
+      <button type="button" class="secondary" id="templateRetry">Try again</button>
+    </li>`;
+    list
+      .querySelector("#templateRetry")
+      .addEventListener("click", () => openTemplatesDialog({ templateId }));
+    list.querySelector("#templateIndexError").focus();
     return;
   }
+  if (request !== renderRequest || !dlg.open) return;
   const tabs = dlg.querySelector("#templateTabs");
+  tabs.setAttribute("focusgroup", "tablist nomemory");
   tabs.innerHTML = [{ id: "all", name: "All" }, ...index.categories]
     .map(
       (c) =>
-        `<button type="button" role="tab" data-category="${escapeText(c.id)}" aria-selected="${c.id === activeCategory}">${escapeText(c.name)}</button>`
+        `<button type="button" role="tab" id="template-category-${escapeText(c.id)}" data-category="${escapeText(c.id)}" aria-selected="${c.id === activeCategory}">${escapeText(c.name)}</button>`
     )
     .join("");
   renderBrowser(dlg, index);
-  tabs.onclick = (e) => {
+  const selectCategory = (e) => {
     const b = e.target.closest("button[data-category]");
     if (!b) return;
     activeCategory = b.dataset.category;
     renderBrowser(dlg, index);
+    b.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
   };
+  tabs.onclick = selectCategory;
+  if (categoryFocusHandler) tabs.removeEventListener("focusin", categoryFocusHandler);
+  categoryFocusHandler = selectCategory;
+  tabs.addEventListener("focusin", categoryFocusHandler);
+  // Match the native focusgroup behavior in browsers without it, without a dependency.
+  tabs.onkeydown = nativeFocusGroup
+    ? null
+    : (e) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+        const buttons = [...tabs.querySelectorAll("button[data-category]")];
+        const current = buttons.indexOf(e.target);
+        if (current < 0) return;
+        e.preventDefault();
+        let next;
+        if (e.key === "Home") next = 0;
+        else if (e.key === "End") next = buttons.length - 1;
+        else {
+          const direction = getComputedStyle(tabs).direction === "rtl" ? -1 : 1;
+          next =
+            (current +
+              (e.key === "ArrowRight" ? direction : -direction) +
+              buttons.length) %
+            buttons.length;
+        }
+        buttons[next].focus();
+      };
   const search = dlg.querySelector("#templateSearch");
   search.value = query;
   search.oninput = () => {
@@ -206,6 +272,19 @@ export async function openTemplatesDialog({ templateId = "" } = {}) {
     renderBrowser(dlg, index);
   };
   list.onclick = (e) => {
+    if (e.target.closest("#templateResetFilters")) {
+      activeCategory = "all";
+      query = "";
+      search.value = "";
+      renderBrowser(dlg, index);
+      dlg.querySelector("#template-category-all")?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+        container: "nearest",
+      });
+      search.focus();
+      return;
+    }
     const card = e.target.closest("button.template-card");
     if (!card) return;
     const summary = index.templates.find((t) => t.id === card.dataset.id);

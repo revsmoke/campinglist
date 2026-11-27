@@ -17,6 +17,38 @@ test.describe("trip wizard", () => {
     await blockGoogleMaps(page);
   });
 
+  test("keeps keyboard focus on answers and moves it to each new step @mobile", async ({
+    page,
+  }) => {
+    await page.goto("/plan/");
+    await page.waitForSelector("body.wizard-ready");
+    const destination = page.getByRole("button", { name: "Yosemite", exact: true });
+    await destination.focus();
+    await page.keyboard.press("Space");
+    await expect(destination).toHaveAttribute("aria-pressed", "true");
+    await expect(destination).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "John Muir Trail", exact: true })
+    ).toBeFocused();
+
+    await page.click('[data-action="next"]');
+    await expect(page.locator("#wizardHeading")).toBeFocused();
+    const tripType = page.locator('.opt[data-opt="backpacking"]');
+    await tripType.focus();
+    await page.keyboard.press("Space");
+    await expect(tripType).toHaveAttribute("aria-pressed", "true");
+    await expect(tripType).toBeFocused();
+
+    await page.click('[data-action="next"]');
+    await expect(page.locator("#wizardHeading")).toBeFocused();
+    await page.fill("#startDate", "2027-07-10");
+    await expect(page.locator("#startDate")).toBeFocused();
+    await page.click('[data-action="back"]');
+    await expect(page.locator("#wizardHeading")).toBeFocused();
+    await expect(tripType).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("builds a list from chip answers and the app opens it", async ({ page }) => {
     await page.goto("/plan/");
     await page.waitForSelector("body.wizard-ready");

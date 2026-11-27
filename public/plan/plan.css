@@ -7,6 +7,7 @@
   padding-bottom: 1rem;
 }
 .wizard {
+  --wizard-error: #b7410e;
   padding: 1.5rem 1.75rem 1.25rem;
   display: flex;
   flex-direction: column;
@@ -18,11 +19,8 @@
   padding: 0;
   margin: 0 0 0.25rem;
   font-family: var(--font-header);
-  font-size: clamp(1.35rem, 3.5vw, 1.8rem);
+  font-size: 1.5rem;
   color: var(--logo-color);
-}
-.wizard h2:focus {
-  outline: none;
 }
 .wizard p {
   margin: 0;
@@ -72,7 +70,7 @@
   background: var(--card);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   text-align: left;
   font: 600 1rem var(--font);
   cursor: pointer;
@@ -113,7 +111,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0.45rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -197,7 +195,7 @@
   color: var(--text);
 }
 .reading .chip {
-  min-height: 34px;
+  min-height: 44px;
   padding: 0.3rem 0.7rem;
   font-size: 0.85rem;
 }
@@ -209,7 +207,7 @@
   align-items: flex-start;
   padding: 1rem 1.1rem;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--accent) 10%, var(--card));
 }
 .plan-base .ico {
@@ -255,6 +253,8 @@
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 1rem;
 }
 .wizard-nav .right {
   display: flex;
@@ -273,8 +273,16 @@
   gap: 0.4rem;
 }
 .wizard-error {
-  color: #b7410e;
+  color: var(--wizard-error);
   font-size: 0.9rem;
+}
+:root.dark .wizard {
+  --wizard-error: #ffb692;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) .wizard {
+    --wizard-error: #ffb692;
+  }
 }
 .done {
   text-align: center;
@@ -295,10 +303,45 @@
 }
 
 @media (max-width: 600px) {
+  .plan-hero {
+    padding-bottom: 0.5rem;
+  }
+  .plan-hero .lead {
+    font-size: 1rem;
+    margin-bottom: 0.75rem;
+  }
   .wizard {
-    padding: 1.1rem 1rem 1rem;
+    padding: 1rem;
+    gap: 1rem;
+  }
+  .wizard h2 {
+    font-size: 1.35rem;
+  }
+  .wizard-nav .right {
+    gap: 0.5rem;
   }
   .plan-sections {
     columns: 1;
+  }
+}
+
+@media (min-width: 380px) and (max-width: 600px) {
+  .opts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .opt {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+  .opt[aria-pressed="true"] {
+    padding-inline: calc(0.75rem - 1px);
+  }
+  .opt .ico {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+  .opt > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }

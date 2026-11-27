@@ -19,6 +19,12 @@ test.describe("core checklist", () => {
     await expect(page.locator("#listSelect option")).toHaveCount(1);
     await expect(page).toHaveTitle(/My CampList/);
     await expect(page.locator("#storageStatus")).toHaveText(/Stored in this browser/);
+    await expect(page.locator("#checklistProgressText")).toHaveText("0 of 85 checked");
+    await expect(page.locator("#checklistProgress")).toHaveAttribute("max", "85");
+    await expect(page.locator("#checklistProgress")).toHaveAttribute("value", "0");
+    await expect(page.locator("#metaContainer")).toContainText(
+      "Add a destination, dates, or a note for your trip."
+    );
     expect(errors).toEqual([]);
   });
 
@@ -38,6 +44,11 @@ test.describe("core checklist", () => {
     await item.locator('input[type="checkbox"]').check();
     await expect(item).toHaveClass(/checked/);
     await expect(section.locator(".section-count")).toHaveText("1/1");
+    await expect(section.locator(".section-count")).toHaveAttribute(
+      "aria-label",
+      "1 of 1 done"
+    );
+    await expect(page.locator("#checklistProgressText")).toHaveText("1 of 86 checked");
 
     await item.locator(".btnEdit").click();
     await expect(page.locator("#appDialog")).toBeVisible();
@@ -103,6 +114,9 @@ test.describe("core checklist", () => {
     await expect(page.locator("li.item").first()).toHaveClass(/checked/);
     await expect(page.locator("#metaContainer")).toContainText("Lake Tahoe");
     await expect(page.locator("#metaContainer")).toContainText("2 nights");
+    await expect(page.locator("#checklistProgressText")).toHaveText(
+      "All 1 checked. Happy trails!"
+    );
   });
 
   test("item details update weight, cost, optional and permit panels", async ({
@@ -112,6 +126,7 @@ test.describe("core checklist", () => {
     await item.locator(".btnWeight").click();
     await page.fill("#itemWeight", "1200");
     await page.fill("#itemCost", "49.5");
+    await page.check("#itemPacked");
     await page.check("#itemOptional");
     await page.check("#itemPermitRequired");
     await page.fill("#itemRegulationNotes", "Check the quota");
@@ -122,6 +137,7 @@ test.describe("core checklist", () => {
     await expect(page.locator("#totalCost")).toHaveText("$49.50");
     await expect(page.locator("li.item").first().locator(".tag-optional")).toBeVisible();
     await expect(page.locator("#permitItemsList")).toContainText("Check the quota");
+    await expect(page.locator("#checklistProgressText")).toHaveText("0 of 85 checked");
   });
 
   test("filters items and sections", async ({ page }) => {
@@ -131,6 +147,7 @@ test.describe("core checklist", () => {
     const count = await visible.count();
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThan(10);
+    await expect(page.locator("li.item:visible")).toHaveCount(count);
     for (const text of await visible.allInnerTexts())
       expect(text.toLowerCase()).toContain("tent");
     const visibleSections = await page
@@ -138,10 +155,26 @@ test.describe("core checklist", () => {
       .count();
     expect(visibleSections).toBeLessThan(11);
     await expect(page.locator("mark").first()).toBeVisible();
+    const section = page
+      .locator("section.card:not(.filtered-out):has(form.addItem)")
+      .first();
+    await section.locator("form.addItem input").fill("Spare tent stakes");
+    await section.locator("form.addItem button").click();
+    await expect(page.locator("#filterInput")).toHaveValue("tent");
+    await expect(page.locator("li.item:visible")).toHaveCount(count + 1);
     await page.fill("#filterInput", "zzzz-nothing");
     await expect(page.locator("#filterMessage")).toBeVisible();
+    await expect(page.locator("li.item:visible")).toHaveCount(0);
     await page.click("#btnClearFilter");
-    await expect(page.locator("li.item:not(.filtered-out)")).toHaveCount(85);
+    await expect(page.locator("li.item:not(.filtered-out)")).toHaveCount(86);
+
+    await page.fill("#filterInput", "tent");
+    await page.fill("#newSectionTitle", "Camp extras");
+    await page.click("#addSectionForm button[type=submit]");
+    await expect(page.locator("#filterInput")).toHaveValue("");
+    await expect(
+      page.locator('section.card:has(.sectionTitle:text-is("Camp extras"))')
+    ).toBeVisible();
   });
 
   test("trip info validates dates and permit links, works without Google Maps", async ({
@@ -204,6 +237,7 @@ test.describe("core checklist", () => {
     await page.click("#appDialogConfirm");
     await expect(page.locator("#listSelect")).toHaveValue(/list-/);
     await expect(page.locator(".empty-state")).toBeVisible();
+    await expect(page.locator("#checklistProgressText")).toHaveText("0 of 0 checked");
     await page.selectOption("#listSelect", { label: "My CampList" });
     await expect(page.locator("#checklistContainer section.card")).toHaveCount(11);
     await page.click("#btnDeleteList");
@@ -225,14 +259,36 @@ test.describe("core checklist", () => {
     await expect(page.locator("html")).toHaveClass(/dark/);
   });
 
-  test("keyboard: section chevron is a focusable button", async ({ page }) => {
-    const chevron = page.locator("section.card .chevron").first();
+  test("collapsed sections leave the tab order and search temporarily reveals matches", async ({
+    page,
+  }) => {
+    const section = page.locator("#checklistContainer section.card").first();
+    const chevron = section.locator(".chevron");
+    const list = section.locator("ul.checklist");
+    const title = await section.locator(".sectionTitle").textContent();
     await chevron.focus();
     await page.keyboard.press("Enter");
     await expect(chevron).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator("section.card ul.checklist").first()).toHaveClass(
-      /collapsed/
-    );
+    await expect(chevron).toHaveAttribute("aria-label", `Expand section ${title}`);
+    await expect(list).toBeHidden();
+    await page.keyboard.press("Tab");
+    await expect(section.locator("form.addItem input")).toBeFocused();
+
+    await page.fill("#filterInput", "reserve campsite");
+    await expect(list).toBeVisible();
+    await expect(chevron).toHaveAttribute("aria-expanded", "true");
+    await expect(chevron).toHaveAttribute("aria-label", `Collapse section ${title}`);
+    await expect(section.locator("li.item:visible")).toHaveCount(1);
+    await page.click("#btnClearFilter");
+    await expect(list).toBeHidden();
+    await expect(chevron).toHaveAttribute("aria-label", `Expand section ${title}`);
+
+    await page.reload();
+    await page.waitForSelector("body.app-ready");
+    await expect(list).toBeHidden();
+    await chevron.click();
+    await expect(list).toBeVisible();
+    await expect(chevron).toHaveAttribute("aria-label", `Collapse section ${title}`);
   });
 
   test("mobile layout keeps controls reachable @mobile", async ({ page }) => {
