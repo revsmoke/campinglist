@@ -12,8 +12,13 @@ secret. Replit makes App Secrets available to Autoscale deployments but not to s
 
 ## Local development
 
+Use Node 24.15 or newer in the Node 24 release line (the Replit module is `nodejs-24`).
+The development tools also support Node 22.22.2+ within Node 22 and Node 26+;
+Node 20 does not satisfy the current test dependencies. After changing Replit's module,
+restart its shell and check `node --version` before installing packages.
+
 ```bash
-npm install          # once
+npm ci               # install the committed dependency lockfile
 npm start            # serves public/ at http://localhost:8080 (plain static server)
 npm run serve        # the production server: public/ plus /api/judge at http://localhost:3000
 npm run lint         # ESLint
@@ -36,6 +41,12 @@ server (port 8787) mocks Google and needs nothing registered.
    `npm run templates:index && npm run guides:build` (`npm test` fails when they are stale).
 2. In the Replit workspace, pull the branch (`git pull origin main`), or ask Replit Agent to
    "sync the workspace to the latest commit of GitHub branch main".
+   Preserve any workspace changes first. Verify `node --version` uses the configured
+   Node 24 module, then run `npm ci`. If Replit's package security policy rejects a
+   dependency, identify and update the affected package and lockfile on GitHub;
+   for DOMPurify also run `npm run vendor` and commit the refreshed browser copy and
+   version metadata. Keep the package security policy enabled. A successful local
+   install does not establish acceptance by Replit's policy.
 3. Publish from the Replit **Publishing** pane (or the Replit MCP `publish_app` tool). The
    deployment type is Autoscale with the run command `node server/index.mjs`, both from
    `.replit`; the server listens on port 3000, mapped to external port 80. Replit's default

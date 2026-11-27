@@ -1,5 +1,5 @@
 entrypoint = "server/index.mjs"
-modules = ["web", "nodejs-20"]
+modules = ["web", "nodejs-24"]
 
 [nix]
 channel = "stable-24_11"
